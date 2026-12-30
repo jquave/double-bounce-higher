@@ -27,11 +27,19 @@
 const $ = id => document.getElementById(id), play = $('play'), say = $('say'), front = $('front');
 const q = new URLSearchParams(location.search);
 let over = false;
+// A browser that runs out of memory closes the page without a word. How far it had got is written down, so that the next visit can tell.
+const spot = 'htweb-got-to:' + location.pathname;
+function note(t) { try { if (t) localStorage.setItem(spot, t); else localStorage.removeItem(spot); } catch {} }
+let fell = null;
+try { fell = localStorage.getItem(spot); } catch {}
+note(null);
+addEventListener('pagehide', () => note(null));
 globalThis.htwebTouch = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
 globalThis.htwebTrouble = t => { (globalThis.htwebTroubles ??= []).push(t); };
 globalThis.htwebOver = why => {
   if (over) return;
   over = true;
+  note(null);
   document.exitPointerLock?.();
   front.hidden = false;
   say.textContent = why ? 'The game stopped: ' + why : 'The game has ended.';
@@ -65,7 +73,7 @@ addEventListener('pointerdown', e => { if (front.hidden && e.pointerType !== 'to
 const stop = t => { play.hidden = true; say.textContent = t; };
 
 let got = 0;
-const all = 43111297;
+const all = 43100541;
 // both files are packed; what comes out is a response again
 async function fetched(name, type) {
   const r = await fetch(name);
@@ -75,13 +83,15 @@ async function fetched(name, type) {
 }
 async function load() {
   if (!navigator.gpu) return stop(isSecureContext ? 'This browser has no WebGPU, which the game draws with. A current Chrome or Edge on a computer has it.' : 'WebGPU only works on pages from https or localhost.');
-  const [pack, code, js] = await Promise.all([fetched('game.pack.gz', 'application/octet-stream').then(r => r.arrayBuffer()), fetched('game_bg.wasm.gz', 'application/wasm').then(r => WebAssembly.compileStreaming(r)), import('./game.js')]);
+  let [pack, code, js] = await Promise.all([fetched('game.pack.gz', 'application/octet-stream').then(r => r.arrayBuffer()), fetched('game_bg.wasm.gz', 'application/wasm').then(r => WebAssembly.compileStreaming(r)), import('./game.js')]);
   const go = async () => {
     play.disabled = true;
     play.textContent = 'Starting';
+    note('starting');
     try {
       const wasm = await js.default({ module_or_path: code });
       await js.htweb_ready("58-higher", new Uint8Array(pack), (q.get('args') ?? '').split(' ').filter(Boolean));
+      pack = null;   // the game has its own copy by now
       // lets the word above be seen: the start itself holds the page for a moment
       await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
       globalThis.htwebWasm = wasm;
@@ -92,10 +102,11 @@ async function load() {
         calm = now - last < 100 ? calm + 1 : 0;
         last = now;
       }
-      if (!over) { front.hidden = true; $('game').focus(); }
+      if (!over) { front.hidden = true; $('game').focus(); note('running'); }
     } catch (e) { ended(e); }
   };
   play.textContent = 'Play';
+  if (fell) say.textContent = `Last time the browser closed the game while it was ${fell}. That is usually too little memory: closing other tabs may help.`;
   play.disabled = false;
   play.onclick = go;   // a click, so that the browser lets it make sound
   play.focus();
