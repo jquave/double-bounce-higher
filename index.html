@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Double Bounce: Higher</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #0c0d0f; color: #e8e6e1; font: 16px/1.5 system-ui, sans-serif; overflow: hidden; }
+  #game { position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; outline: none; display: block; touch-action: none; }
+  #front { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px; text-align: center; background: #0c0d0f; }
+  #front[hidden] { display: none; }
+  h1 { font-weight: 500; font-size: 28px; margin: 0; }
+  p { margin: 0; max-width: 56ch; color: #b4b1aa; overflow-wrap: anywhere; }
+  button { font: inherit; color: #0c0d0f; background: #e8e6e1; border: 0; border-radius: 6px; padding: 10px 28px; cursor: pointer; }
+  button:hover { background: #fff; }
+  button:focus-visible { outline: 2px solid #e8e6e1; outline-offset: 3px; }
+  button:disabled { background: #2a2c30; color: #8d8a84; cursor: default; }
+</style>
+<canvas id="game" tabindex="0"></canvas>
+<main id="front">
+  <h1>Double Bounce: Higher</h1>
+  <button id="play" disabled>Loading</button>
+  <p id="say" role="status"></p>
+</main>
+<script type="importmap">{"imports": {}}</script>
+<script type="module">
+const $ = id => document.getElementById(id), play = $('play'), say = $('say'), front = $('front');
+const q = new URLSearchParams(location.search);
+let over = false;
+globalThis.htwebTrouble = t => { (globalThis.htwebTroubles ??= []).push(t); };
+globalThis.htwebOver = why => {
+  if (over) return;
+  over = true;
+  document.exitPointerLock?.();
+  front.hidden = false;
+  say.textContent = why ? 'The game stopped: ' + why : 'The game has ended.';
+  play.textContent = 'Play again';
+  play.disabled = false;
+  play.onclick = () => location.reload();
+  play.focus();
+};
+// The pointer can only be held after a click or a key, and not at once after Esc let it go; so whatever fails is tried again.
+const held = () => document.pointerLockElement === $('game');
+let wants = false, lost = false, was = false, esc = 0, again = 0;
+function hold(tries = 5) {
+  clearTimeout(again);
+  if (!wants || over || held()) return;
+  const later = () => { if (tries > 1) again = setTimeout(hold, 400, tries - 1); };
+  try { $('game').requestPointerLock()?.catch?.(later); } catch { later(); }
+}
+globalThis.htwebHold = want => {
+  if (want !== wants) { wants = want; if (want) hold(); else if (held()) document.exitPointerLock(); }
+  const s = held() + 2 * lost;
+  lost = false;
+  return s;
+};
+document.addEventListener('pointerlockchange', () => {
+  if (was && !held() && wants && document.hasFocus() && performance.now() - esc > 300) lost = true;
+  if (held() && (!wants || over)) document.exitPointerLock();   // it came too late
+  was = held();
+});
+addEventListener('keydown', e => { if (e.code === 'Escape') esc = performance.now(); else if (front.hidden) hold(); }, true);
+addEventListener('pointerdown', () => { if (front.hidden) hold(); }, true);
+const stop = t => { play.hidden = true; say.textContent = t; };
+
+let got = 0;
+const all = 34081560;
+// both files are packed; what comes out is a response again
+async function fetched(name, type) {
+  const r = await fetch(name);
+  if (!r.ok) throw new Error(`${name}: ${r.status}`);
+  const count = new TransformStream({ transform(c, t) { got += c.byteLength; play.textContent = `Loading ${Math.min(99, Math.floor(got / all * 100))}%`; t.enqueue(c); } });
+  return new Response(r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': type } });
+}
+async function load() {
+  if (!navigator.gpu) return stop(isSecureContext ? 'This browser has no WebGPU, which the game draws with. A current Chrome or Edge on a computer has it.' : 'WebGPU only works on pages from https or localhost.');
+  const [pack, code, js] = await Promise.all([fetched('game.pack.gz', 'application/octet-stream').then(r => r.arrayBuffer()), fetched('game_bg.wasm.gz', 'application/wasm').then(r => WebAssembly.compileStreaming(r)), import('./game.js')]);
+  const go = async () => {
+    play.disabled = true;
+    play.textContent = 'Starting';
+    try {
+      const wasm = await js.default({ module_or_path: code });
+      await js.htweb_ready("58-higher", new Uint8Array(pack), (q.get('args') ?? '').split(' ').filter(Boolean));
+      // lets the word above be seen: the start itself holds the page for a moment
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+      globalThis.htwebWasm = wasm;
+      try { wasm.htweb_main(); } catch (e) { if (!String(e).includes('control flow')) throw e; }
+      // the first frames wait for shaders to be compiled; the game shows itself once it moves
+      for (let calm = 0, last = performance.now(), end = last + 30000; calm < 6 && !over && last < end;) {
+        const now = await new Promise(requestAnimationFrame);
+        calm = now - last < 100 ? calm + 1 : 0;
+        last = now;
+      }
+      if (!over) { front.hidden = true; $('game').focus(); }
+    } catch (e) { ended(e); }
+  };
+  play.textContent = 'Play';
+  play.disabled = false;
+  play.onclick = go;   // a click, so that the browser lets it make sound
+  play.focus();
+}
+// `std::process::exit`
+function ended(e) { const m = String(e?.message ?? e).match(/htweb exit (\d+)/); console.log(e); globalThis.htwebOver(m ? (m[1] === '0' ? null : `code ${m[1]}`) : String(e?.message ?? e)); }
+addEventListener('error', e => { if (String(e.message).includes('control flow')) e.preventDefault(); else if (e.error) ended(e.error); });
+$('game').addEventListener('contextmenu', e => e.preventDefault());
+load().catch(e => stop('The game could not be loaded: ' + e.message));
+</script>
