@@ -6,7 +6,7 @@
 <link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; background: #0c0d0f; color: #e8e6e1; font: 16px/1.5 system-ui, sans-serif; overflow: hidden; }
-  #game { position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; outline: none; display: block; touch-action: none; }
+  #game { position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; outline: none; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #front { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px; text-align: center; background: #0c0d0f; }
   #front[hidden] { display: none; }
   h1 { font-weight: 500; font-size: 28px; margin: 0; }
@@ -27,6 +27,7 @@
 const $ = id => document.getElementById(id), play = $('play'), say = $('say'), front = $('front');
 const q = new URLSearchParams(location.search);
 let over = false;
+globalThis.htwebTouch = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
 globalThis.htwebTrouble = t => { (globalThis.htwebTroubles ??= []).push(t); };
 globalThis.htwebOver = why => {
   if (over) return;
@@ -60,11 +61,11 @@ document.addEventListener('pointerlockchange', () => {
   was = held();
 });
 addEventListener('keydown', e => { if (e.code === 'Escape') esc = performance.now(); else if (front.hidden) hold(); }, true);
-addEventListener('pointerdown', () => { if (front.hidden) hold(); }, true);
+addEventListener('pointerdown', e => { if (front.hidden && e.pointerType !== 'touch') hold(); }, true);
 const stop = t => { play.hidden = true; say.textContent = t; };
 
 let got = 0;
-const all = 43101089;
+const all = 43111297;
 // both files are packed; what comes out is a response again
 async function fetched(name, type) {
   const r = await fetch(name);
